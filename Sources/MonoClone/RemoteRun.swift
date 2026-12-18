@@ -80,7 +80,7 @@ enum RemoteRun {
     }
 
     static func chatBody(session: Session, text: String, model: ModelOption, permission: Permission, effort: Effort, plan: Bool = false) -> [String: Any] {
-        var body: [String: Any] = ["sessionId": SyncCodec.id(session.id), "prompt": text, "permission": wire(plan ? .readOnly : permission), "effort": wire(effort), "client": "mac",
+        var body: [String: Any] = ["sessionId": SyncCodec.id(session.id), "prompt": text, "permission": wire(plan ? .readOnly : permission), "effort": wire(effort), "client": "mac", "canApprove": true,
             "model": ["id": RemoteOllama.plain(model.id), "name": RemoteOllama.plain(model.name), "provider": SyncCodec.slugs[model.provider] ?? "claude"]]
         if plan { body["planMode"] = true }
         if let project = session.projectID { body["projectId"] = project }
@@ -249,6 +249,12 @@ extension Store {
                             }
                         }
                     }
+                case "approve":
+                    if let key = ev["id"] as? String, let path = ev["path"] as? String, let content = ev["content"] as? String {
+                        self?.remoteApprovals[id] = RemoteApproval(id: key, title: ev["title"] as? String, path: path, content: content)
+                    }
+                case "approved":
+                    if self?.remoteApprovals[id]?.id == ev["id"] as? String { self?.remoteApprovals[id] = nil }
                 case "done": complete = true; code = ev["code"] as? Int ?? 0
                 case "delivered":
                     live.flush(); split = true
@@ -284,9 +290,25 @@ extension Store {
         finishRemote(id, status: complete ? Int32(code) : 1, note: complete ? nil : (failure?.reachable == false ? RemoteRun.unreachableText : failure?.text), startedAt: startedAt, unsent: unsent)
     }
 
+    @MainActor func answerRemoteApproval(_ chat: UUID, approved: Bool) async {
+        guard let review = remoteApprovals[chat], !review.sending else { return }
+        remoteApprovals[chat]?.sending = true
+        remoteApprovals[chat]?.failed = false
+        do {
+            _ = try await remote.json("/api/desktop/approve", method: "POST", body: ["id": review.id, "ok": approved])
+            if remoteApprovals[chat]?.id == review.id { remoteApprovals[chat] = nil }
+        } catch {
+            if remoteApprovals[chat]?.id == review.id {
+                remoteApprovals[chat]?.sending = false
+                remoteApprovals[chat]?.failed = true
+            }
+        }
+    }
+
     /// The reply ended (or could not run). Mirrors the local end-of-reply steps that apply to a chat served elsewhere.
     @MainActor func finishRemote(_ id: UUID, status: Int32, note: String?, startedAt: Date, unsent: String? = nil) {
         remoteTasks[id] = nil
+        remoteApprovals[id] = nil
         runningWith[id] = nil
         // The next sync uses the server copy. Remove the optimistic pair and
         // return it to the box so it is not lost or shown as sent.
@@ -328,4 +350,13 @@ extension Store {
         }
         persistentContinue(id, status: status)
     }
+}
+
+struct RemoteApproval: Identifiable {
+    let id: String
+    let title: String?
+    let path: String
+    let content: String
+    var sending = false
+    var failed = false
 }

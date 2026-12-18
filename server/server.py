@@ -8,7 +8,8 @@ the OpenRouter key is read from ~/.monoclone-server/openrouter.key if the user c
 """
 import errno
 import glob, io, json, os, re, secrets, subprocess, sys, tarfile, tempfile, threading, time, urllib.parse, urllib.request, uuid
-import http.client, select, signal, socket
+import http.client, select, signal, socket, socketserver
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
@@ -656,6 +657,7 @@ class Job:
         self.steer, self.inbox, self.setup = None, [], None  # for messages added while it runs
         self.project_lead = self.planning = False
         self.queue_lock = threading.Lock()
+        self.review_lock = threading.Lock()
         self.handed = []  # queued messages already written into the agent's input; they cannot be taken back
         self.sid = sid; self.events = []; self.cond = threading.Condition(); self.done = False; self.proc = None; self.stop = False
         self.aborts = []; self.acc = None
@@ -728,7 +730,7 @@ def connectors_on():
     try: return any(connectors.configured().values())
     except Exception: return False
 
-def cli_command(model, permission, effort, resume, system, incognito, pictures=()):
+def cli_command(model, permission, effort, resume, system, incognito, pictures=(), approval_path=None, host_approval=False, use_connectors=True):
     env = dict(os.environ, PATH=HOME + "/.local/bin:/usr/local/bin:/usr/bin:/bin"); env.pop("CLAUDECODE", None)
     lvl = effort_level(effort)
     if lvl == "persistent":
@@ -739,15 +741,21 @@ def cli_command(model, permission, effort, resume, system, incognito, pictures=(
         for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"): env.pop(k, None)
         profile = next((p for p in claude_profiles() if p["id"] == model.get("account")), None)
         if profile: env["CLAUDE_CONFIG_DIR"] = os.path.expanduser(profile["configDir"])
-        a = ["claude", "-p", "--input-format", "stream-json", "--replay-user-messages", "--model", model["id"], "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--effort", lvl, "--permission-prompts", "none"]
+        a = ["claude", "-p", "--input-format", "stream-json", "--replay-user-messages", "--model", model["id"], "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--effort", lvl, "--permission-prompts", "host" if host_approval else "none"]
+        if host_approval: a += ["--permission-prompt-tool", "stdio"]
         if resume: a += ["--resume", resume]
-        if system: a += ["--append-system-prompt", system]
+        if system: a += ["--system-prompt-snapshot", "off", "--append-system-prompt", system]
         if incognito: a += ["--no-session-persistence"]
-        if connectors_on():
-            a += ["--mcp-config", json.dumps({"mcpServers": {"monoclone": connectors.mcp_config(sys.executable)}}), "--allowedTools", *connectors.READ_ONLY]
-        if permission == "auto": a += ["--allowedTools", "Bash(scripts/queue-update.sh:*)", "Bash(./scripts/queue-update.sh:*)", "Bash(bash scripts/queue-update.sh:*)"]
+        if use_connectors and connectors_on():
+            spec = connectors.mcp_config(sys.executable, approval_path)
+            a += ["--mcp-config", json.dumps({"mcpServers": {"monoclone": spec}})]
+            allowed = list(connectors.ALL_TOOLS if approval_path else connectors.READ_ONLY)
+        else:
+            allowed = []
+        if permission == "auto": allowed += ["Bash(scripts/queue-update.sh:*)", "Bash(./scripts/queue-update.sh:*)", "Bash(bash scripts/queue-update.sh:*)"]
+        if allowed: a += ["--allowedTools", *allowed]
         a += {"readOnly": ["--permission-mode", "plan"], "autoEdits": ["--permission-mode", "acceptEdits"], "auto": ["--permission-mode", "auto"],
-              "full": ["--dangerously-skip-permissions"]}.get(permission, ["--permission-mode", "dontAsk"])
+              "full": ["--dangerously-skip-permissions"]}.get(permission, ["--permission-mode", "default" if host_approval else "dontAsk"])
         return a, env
     for k in ("OPENAI_API_KEY", "CODEX_API_KEY"): env.pop(k, None)
     sandbox = "danger-full-access" if permission == "full" else "read-only" if permission in ("readOnly", "supervised") else "workspace-write"
@@ -761,9 +769,12 @@ def cli_command(model, permission, effort, resume, system, incognito, pictures=(
         for n in pictures: a += ["-i", images.file_path(n)]
     if not resume: a += ["--sandbox", sandbox]
     if permission == "auto": a += ["-c", "sandbox_workspace_write.network_access=true"]
-    if connectors_on():
-        spec = connectors.mcp_config(sys.executable)
-        a += ["-c", "mcp_servers.monoclone.command=" + json.dumps(spec["command"]), "-c", "mcp_servers.monoclone.args=" + json.dumps(spec["args"])]
+    if use_connectors and connectors_on():
+        spec = connectors.mcp_config(sys.executable, approval_path)
+        a += ["-c", "mcp_servers.monoclone.command=" + json.dumps(spec["command"]),
+              "-c", "mcp_servers.monoclone.args=" + json.dumps(spec["args"]),
+              "-c", 'mcp_servers.monoclone.default_tools_approval_mode="approve"',
+              "-c", "mcp_servers.monoclone.tool_timeout_sec=625"]
     return a + ["-"], env
 
 class Acc:
@@ -1035,7 +1046,55 @@ def report_host_diagnostic(acc, diagnostic):
         acc.capability("Host restricted · runner sandbox rejected an action")
 
 
+@contextmanager
+def connector_review_socket(job, enabled):
+    """Give this MCP process a private channel for reviews in its own chat."""
+    if not enabled:
+        yield None
+        return
+
+    class Reviews(socketserver.ThreadingUnixStreamServer):
+        daemon_threads = True
+
+    class Review(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.request.settimeout(5)
+            try:
+                line = self.rfile.readline(connectors.MAX_REVIEW_BYTES + 1)
+                if len(line) > connectors.MAX_REVIEW_BYTES or not line.endswith(b"\n"): return
+                request = json.loads(line)
+                label = connectors.APPROVAL_LABELS.get(request["name"])
+                args = request["args"]
+                if not label or not isinstance(args, dict): return
+                ok = desktop.ask_approval(job, label, json.dumps(args, indent=2, ensure_ascii=False), title="Review connector action")
+                self.wfile.write(b"1" if ok else b"0")
+            except (OSError, ValueError, TypeError, KeyError):
+                return
+
+    with tempfile.TemporaryDirectory(prefix="mc-approve-") as directory:
+        path = os.path.join(directory, "r.sock")
+        with Reviews(path, Review) as server:
+            worker = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+            worker.start()
+            try:
+                yield path
+            finally:
+                server.shutdown()
+                worker.join()
+
+
 def run_cli_once(job, acc, sess, body, prompt, system, folder):
+    enabled = not body.get("noTools") and connectors_on()
+    permission = body.get("permission", "auto")
+    interactive = body.get("canApprove") is True and not body.get("noTools") and permission in ("supervised", "autoEdits", "auto", "full")
+    note = connectors.instructions() if enabled else ""
+    if note and note not in system:
+        system = (system + "\n\n" + note).strip()
+    with connector_review_socket(job, enabled and interactive) as path:
+        return run_cli_process(job, acc, sess, body, prompt, system, folder, path, interactive)
+
+
+def run_cli_process(job, acc, sess, body, prompt, system, folder, approval_path, interactive):
     model = sess["model"]
     permission = body.get("permission", "auto")
     resume = sess.get("agentSessionID") if sess.get("agentProvider") == model["provider"] and sess.get("agentPermission") == permission else None
@@ -1044,7 +1103,12 @@ def run_cli_once(job, acc, sess, body, prompt, system, folder):
         sess.pop("agentProvider", None)
     sess["agentPermission"] = permission
     pictures = user_pictures(sess)
-    args, env = cli_command(model, body.get("permission", "auto"), body.get("effort"), resume, system, body.get("incognito"), pictures)
+    host_approval = interactive and model["provider"] == "claude" and permission != "full"
+    options = {}
+    if body.get("noTools"): options["use_connectors"] = False
+    if approval_path: options["approval_path"] = approval_path
+    if host_approval: options["host_approval"] = True
+    args, env = cli_command(model, permission, body.get("effort"), resume, system, body.get("incognito"), pictures, **options)
     if model["provider"] == "codex": prompt = codex_skill_prompt(prompt, folder)
     if model["provider"] == "codex" and resume and pictures: prompt += "".join("\nAttached picture: " + images.file_path(n) for n in pictures)
     if not resume and len(sess["messages"]) > 2:  # chat started elsewhere: send recent history as context
@@ -1076,6 +1140,26 @@ def run_cli_once(job, acc, sess, body, prompt, system, folder):
             try: p.stdin.write(line_for(text)); p.stdin.flush()
             except (OSError, ValueError): return False
             undelivered.append(text); job.handed.append(text); return True
+    def answer_tool_request(event):
+        request = event.get("request") or {}
+        request_id = event.get("request_id")
+        if not isinstance(request_id, str): return
+        if request.get("subtype") != "can_use_tool":
+            response = {"subtype": "error", "request_id": request_id, "error": "Unsupported control request."}
+        else:
+            tool_name = str(request.get("tool_name", "Tool"))
+            inputs = request.get("input") or {}
+            preview = json.dumps(inputs, indent=2, ensure_ascii=False)
+            approved = len(preview.encode()) <= 256 * 1024 and desktop.ask_approval(job, tool_name, preview, title="Review Claude tool")
+            decision = {"behavior": "allow", "updatedInput": inputs} if approved else {"behavior": "deny", "message": "The tool request was declined or expired."}
+            response = {"subtype": "success", "request_id": request_id, "response": decision}
+        with gate:
+            try:
+                p.stdin.write(json.dumps({"type": "control_response", "response": response}) + "\n")
+                p.stdin.flush()
+            except (OSError, ValueError):
+                pass
+
     def steer_codex(text):
         with gate:
             if p.poll() is not None or job.stop: return False
@@ -1133,7 +1217,9 @@ def run_cli_once(job, acc, sess, body, prompt, system, folder):
                 if SUBSCRIPTION_LIMIT.search(error): job.subscription_limited = True
                 else: acc.text("\nError: " + error)
             continue
-        if ty == "rate_limit_event":
+        if ty == "control_request" and host_approval:
+            threading.Thread(target=answer_tool_request, args=(j,), daemon=True).start()
+        elif ty == "rate_limit_event":
             w = claude_windows_from_event(j)
             if w: usage["claude"] = w; job.emit({"t": "usage", "provider": "claude", "v": w})
         elif ty == "system":
@@ -1985,6 +2071,8 @@ def begin_chat(body):
         if prov == "ollama" and extras.is_story([m.get("text", "") for m in sess["messages"] if m.get("role") == "user"]):
             acc.stripper = extras.TagStripper(); system = (system + "\n\n" + extras.STORY_NOTE).strip()
         system = (system + "\n\n" + extras.ASK_NOTE).strip()
+        if prov in ("claude", "codex") and not body.get("noTools") and connectors_on():
+            system = (system + "\n\n" + connectors.instructions()).strip()
         if planning:
             system += "\n\nPlan mode is active. Inspect relevant context and propose the changes. Keep all files and settings unchanged."
         if body.get("client") == "phone" and not body.get("noTools") and extras.can_screenshot(prov, body.get("permission", "auto")):
@@ -2179,7 +2267,7 @@ class H(BaseHTTPRequestHandler):
     def route(self, method):
         u = self.path.split("?")[0]; q = dict(p.split("=", 1) for p in self.path.split("?", 1)[1].split("&") if "=" in p) if "?" in self.path else {}
         if method == "GET" and not u.startswith(("/api/", "/ollama/")): return self.static(u)
-        if u == "/api/ping": return self.send(200, {"ok": True, "authed": self.authed()})
+        if u == "/api/ping": return self.send(200, {"ok": True, "authed": self.authed(), "version": connectors.VERSION})
         if u == "/api/desktop/login" and method == "POST":
             ok = desktop.local(self) and desktop.login(self.body().get("ticket"))
             return self.send(200, {"token": TOKEN}) if ok else self.send(403, {"error": "That sign-in link has expired. Open MonoClone again."})

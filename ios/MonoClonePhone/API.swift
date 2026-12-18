@@ -41,7 +41,7 @@ final class API {
         let (data, resp) = try await URLSession.shared.data(for: make(path, method, body, timeout: timeout))
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { throw APIError(errorDescription: "The server rejected the token.") }
-        if code == 409 { throw APIError(errorDescription: "running") }
+        if code == 409 { throw APIError(errorDescription: "running", statusCode: 409) }
         guard (200..<300).contains(code) else {
             // A refusal such as "Type what the picture should show." is worth showing as it is.
             let said = code == 400 || code == 413 ? (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String : nil

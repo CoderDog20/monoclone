@@ -53,6 +53,7 @@ private struct SavedState: Codable {
         let id: String
         let path: String
         let content: String
+        let title: String?
         var sending = false
         var failed = false
     }
@@ -597,6 +598,9 @@ private struct SavedState: Codable {
             let body = try JSONSerialization.data(withJSONObject: ["id": review.id, "ok": approved])
             _ = try await api.send("/api/desktop/approve", method: "POST", body: body)
             if writeApprovals[chat]?.id == review.id { writeApprovals[chat] = nil }
+        } catch let error as APIError where error.statusCode == 409 {
+            if writeApprovals[chat]?.id == review.id { writeApprovals[chat] = nil }
+            say("This approval has already been answered or expired.")
         } catch {
             if writeApprovals[chat]?.id == review.id { writeApprovals[chat]?.sending = false; writeApprovals[chat]?.failed = true }
             say("Approval could not be sent. Try again.")
@@ -607,7 +611,7 @@ private struct SavedState: Codable {
         switch ev["t"] as? String ?? "" {
         case "approve":
             if let approval = ev["id"] as? String, let path = ev["path"] as? String, let content = ev["content"] as? String {
-                writeApprovals[id] = WriteApproval(id: approval, path: path, content: content)
+                writeApprovals[id] = WriteApproval(id: approval, path: path, content: content, title: ev["title"] as? String)
             }
         case "approved":
             if let approval = ev["id"] as? String, writeApprovals[id]?.id == approval { writeApprovals[id] = nil }

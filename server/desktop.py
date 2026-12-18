@@ -120,22 +120,27 @@ def git_diff(folder, path):
     opts = ["--no-ext-diff", "--no-textconv", "--no-color", "--unified=3"]
     return (git(info["root"], ["diff", "--cached"] + opts + ["--", path])[1] + git(info["root"], ["diff"] + opts + ["--", path])[1]) or "No textual difference."
 
-# ---------- approval before writing (the "Deny unapproved tools" level, on the desktop screen) ----------
+# ---------- approval for tools ----------
 approvals = {}  # id -> (event, answer holder, job)
 approval_lock = threading.Lock()
-def ask_approval(job, path, content):
-    """Shows the proposed file on the desktop screen and waits for a yes or no."""
-    aid = uuid.uuid4().hex
-    event, answer = threading.Event(), {"ok": False}
-    with approval_lock:
-        approvals[aid] = (event, answer, job)
-    job.on_stop(event.set)
-    job.emit({"t": "approve", "id": aid, "path": path, "content": content})
-    event.wait(600)
-    with approval_lock:
-        approvals.pop(aid, None)
-    job.emit({"t": "approved", "id": aid})
-    return answer["ok"] and not job.stop
+def ask_approval(job, path, content, title=None):
+    """Emit a review on the chat stream and accept one decision."""
+    with job.review_lock:
+        if job.stop or job.done: return False
+        aid = uuid.uuid4().hex
+        event, answer = threading.Event(), {"ok": False}
+        with approval_lock:
+            approvals[aid] = (event, answer, job)
+        job.on_stop(event.set)
+        review = {"t": "approve", "id": aid, "path": path, "content": content}
+        if title: review["title"] = title
+        job.emit(review)
+        event.wait(600)
+        with approval_lock:
+            approvals.pop(aid, None)
+        job.emit({"t": "approved", "id": aid})
+        return answer["ok"] and not job.stop
+
 def approve(aid, ok):
     with approval_lock:
         pending = approvals.pop(aid, None) if isinstance(aid, str) else None
@@ -278,7 +283,7 @@ def route(S, h, method, u, q):
         if u == "/api/desktop/team/run" and method == "POST": return h.stream(run_team(S, h.body()), 0)
         if u == "/api/desktop/approve" and method == "POST":
             b = h.body()
-            if not approve(b.get("id"), b.get("ok")): return h.send(409, {"error": "This write has already been answered or expired."})
+            if not approve(b.get("id"), b.get("ok")): return h.send(409, {"error": "This approval has already been answered or expired."})
             return h.send(200, {"ok": True})
         if u == "/api/desktop/terminal" and method == "POST":
             if not local(h): return h.send(403, {"error": "The terminal only works on your server itself."})

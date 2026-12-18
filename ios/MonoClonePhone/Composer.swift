@@ -420,13 +420,12 @@ struct WriteApprovalCard: View {
     @State private var showingContents = false
     let chat: String
     let review: Store.WriteApproval
-    private var file: String { review.path.split(separator: "/").last.map(String.init) ?? review.path }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Review proposed file", systemImage: "doc.badge.ellipsis").font(.system(size: 14, weight: .semibold))
+            Label(review.title ?? "Review proposed file", systemImage: "doc.badge.ellipsis").font(.system(size: 14, weight: .semibold))
             Text(review.path).font(.system(size: 12, design: .monospaced)).foregroundStyle(T.dim)
-            DisclosureGroup("Proposed contents", isExpanded: $showingContents) {
+            DisclosureGroup(review.title == nil ? "Proposed contents" : "Action details", isExpanded: $showingContents) {
                 ScrollView {
                     Text(review.content).font(.system(size: 11, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
@@ -436,11 +435,11 @@ struct WriteApprovalCard: View {
             else if review.failed { Label("The decision was not sent. Try again.", systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(T.del) }
             HStack(spacing: 8) {
                 Button { Task { await store.answerWriteApproval(chat, approved: false) } } label: {
-                    Text("Decline " + file).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44).background(RoundedRectangle(cornerRadius: 10).fill(T.panel)).contentShape(Rectangle())
-                }.accessibilityLabel("Decline write to " + file)
+                    Text("Decline").lineLimit(1).frame(maxWidth: .infinity, minHeight: 44).background(RoundedRectangle(cornerRadius: 10).fill(T.panel)).contentShape(Rectangle())
+                }.accessibilityLabel("Decline " + review.path)
                 Button { Task { await store.answerWriteApproval(chat, approved: true) } } label: {
-                    Text("Approve write").frame(maxWidth: .infinity, minHeight: 44).background(RoundedRectangle(cornerRadius: 10).fill(T.panel)).contentShape(Rectangle())
-                }.accessibilityLabel("Approve write to " + file)
+                    Text("Approve").frame(maxWidth: .infinity, minHeight: 44).background(RoundedRectangle(cornerRadius: 10).fill(T.panel)).contentShape(Rectangle())
+                }.accessibilityLabel("Approve " + review.path)
             }.buttonStyle(.plain).font(.system(size: 13, weight: .medium)).disabled(review.sending)
         }.padding(10).background(T.raised, in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, 10)
     }

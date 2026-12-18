@@ -4,13 +4,15 @@ MonoClone is a native macOS workspace for coding agents. It puts several provide
 
 It is an independent client. It is not made by, or affiliated with, the companies behind the tools it can start.
 
-Version 1.61. The Mac app, the iPhone app and the web/server companion all share this one number (see `VERSION`).
+Version 1.62. The Mac app, the iPhone app and the web/server companion all share this one number (see `VERSION`).
+
+Gmail, Google Drive and GitHub reads use the saved connector authorization. For writes, the iPhone, Mac and web clients display an approval in server-hosted chats. On Mac, Control-click **New** and select **New Server Chat**. See [Connector setup](docs/CONNECTORS.md).
 
 ## Quick start (Mac)
 
 1. Install Xcode or the Command Line Tools: `xcode-select --install`.
-2. Get the code: `git clone <this repository's URL> && cd monocodeClone`
-3. Build the app: `python3 scripts/package.py ~/Applications/MonoClone-1.61.app`
+2. Get the code: `git clone https://github.com/CoderDog20/monoclone.git && cd monoclone`
+3. Build the app: `python3 scripts/package.py ~/Applications/MonoClone-1.62.app`
 4. Open it from `~/Applications`. The first launch shows a short welcome sheet.
 5. Install at least one agent CLI (see Recommended setup), sign in to it once in a terminal, then pick it in MonoClone's model picker.
 
@@ -65,7 +67,7 @@ The app starts without any of these. Providers you have not set up are simply em
 ```
 swift build            # debug build
 swift test             # unit tests
-python3 scripts/package.py ~/Applications/MonoClone-1.61.app   # signed .app bundle
+python3 scripts/package.py ~/Applications/MonoClone-1.62.app   # signed .app bundle
 ```
 
 `scripts/package.py` reads the version from `VERSION` and produces `MonoClone-<version>.app`. Run `swift run` only on a machine where opening a window is fine.

@@ -18,7 +18,7 @@ Tools: search repos and code, list and read issues and pull requests (with diff)
 1. In the Google Cloud console, create a project and enable the Gmail API and the Google Drive API.
 2. In Google Auth Platform, configure the consent screen and add your Google account as a test user if the app uses an External audience in Testing. Create an OAuth client of type **Desktop app** and download its JSON. Keep the file outside Git.
 3. As the OS user who runs MonoClone on the server, run `python3 connectors.py setup-google /path/to/client.json` from the deployed server folder (or use `python3 server/connectors.py` from the source checkout). Open the address it prints and approve access. If you use a browser on another computer, forward the OAuth redirect's localhost port over SSH to the server before opening the address.
-4. Check `python3 connectors.py status` on the server, then start a fresh Claude or Codex chat from your iPhone or web client.
+4. Check `python3 connectors.py status` on the server, then start a fresh server-hosted Claude or Codex chat from your iPhone or web client. On Mac, Control-click **New** and choose **New Server Chat**, or open an existing server-hosted chat.
 
 Scopes: read Gmail, create drafts and send mail, read Drive, create files MonoClone makes. Nothing else.
 
@@ -26,7 +26,7 @@ Tools: `gmail_search`, `gmail_read`, `gmail_create_draft`, `gmail_send`, `drive_
 
 ## Safety
 
-- Read tools are pre-approved. Tools that send, create or comment follow the chat's normal permission rules.
+- Search and read tools use the saved connection without asking again. In a server-hosted chat, sending, creating or commenting opens an approval in MonoClone. Read-only and Plan mode offer only read tools.
 - Prefer `gmail_create_draft`. Agents are told only to send when you ask.
 - `python3 server/connectors.py status` shows what is set up.
 

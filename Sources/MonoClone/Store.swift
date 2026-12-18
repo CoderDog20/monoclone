@@ -249,12 +249,13 @@ final class Store: ObservableObject {
         if !draftAttachments.contains(kept) { draftAttachments.append(kept) }
     }
 
-    func newSession(incognito: Bool = false) {
+    func newSession(incognito: Bool = false, serverHosted: Bool = false) {
+        let hosted = serverHosted && !incognito
         if incognito {
             if current?.incognito != true { modelBeforeIncognito = model }
             if let chosen = incognitoModel { model = chosen }
         } else if current?.incognito == true, let before = modelBeforeIncognito { model = before }
-        if let index = sessions.firstIndex(where: { $0.messages.isEmpty && !$0.working && $0.archived != true && $0.projectID == nil && ($0.incognito == true) == incognito }) {
+        if let index = sessions.firstIndex(where: { $0.messages.isEmpty && !$0.working && $0.archived != true && $0.projectID == nil && ($0.incognito == true) == incognito && (RunTarget.of($0) == .server) == hosted }) {
             sessions[index].model = model
             sessions[index].folder = folder
             sessions[index].project = folderName
@@ -267,6 +268,7 @@ final class Store: ObservableObject {
         }
         var s = Session(project: folderName, folder: folder, model: model)
         if incognito { s.incognito = true; s.title = "Incognito" }
+        if hosted { s.servedBy = "server" }
         s.accountID = accountID
         sessions.insert(s, at: 0)
         selected = s.id
@@ -909,6 +911,7 @@ final class Store: ObservableObject {
         showNotes = true
     }
     @Published var pendingWrites: [PendingWrite] = []
+    @Published var remoteApprovals: [UUID: RemoteApproval] = [:]
     @Published var ollamaURL = UserDefaults.standard.string(forKey: "ollamaURL") ?? "http://127.0.0.1:11434" {
         didSet { UserDefaults.standard.set(ollamaURL, forKey: "ollamaURL") }
     }

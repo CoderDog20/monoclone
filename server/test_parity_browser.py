@@ -201,6 +201,10 @@ def phone(p, problems):
     page.evaluate("window.__feed({t:'approve', id:'test-write', path:'file.txt', content:'new contents'})")
     page.get_by_role("button", name="Decline", exact=True).click()
     check(seen.get("approvals") == [{"id": "test-write", "ok": False}], "decline sent the wrong approval decision")
+    page.evaluate("window.__feed({t:'approve', id:'test-mcp', title:'Review connector action', path:'Save Gmail draft', content:'Test draft'})")
+    page.get_by_text("Review connector action", exact=True).wait_for()
+    page.get_by_role("button", name="Approve", exact=True).click()
+    check(seen["approvals"][-1] == {"id": "test-mcp", "ok": True}, "phone connector approval sent the wrong decision")
 
     # live status note, then a message typed while it runs joins the running reply
     page.evaluate("window.__feed({t:'status', v:'Loading the model'})")
@@ -423,6 +427,11 @@ def desktop(p, problems):
     page.locator('.queued [data-act="unqueue"]').click()
     page.wait_for_function("document.querySelectorAll('.queued').length === 1")
     page.evaluate("window.__cancelOk = false")
+    page.evaluate("window.__feed({t:'approve', id:'test-mcp', title:'Review connector action', path:'Save Gmail draft', content:'Test draft'})")
+    page.get_by_text("Review connector action", exact=True).wait_for()
+    page.get_by_role("button", name="Decline", exact=True).click()
+    page.locator("#modal").wait_for(state="hidden")
+    check(seen.get("approvals") == [{"id": "test-mcp", "ok": False}], "desktop connector decline sent the wrong decision")
     page.evaluate("window.__feed({t:'text', v:'Red it is.'}); window.__feed({t:'delivered', v:'Also make it blue'})")
     page.wait_for_function("document.querySelectorAll('.queued').length === 0")
     check(page.locator(".user", has_text="Also make it blue").count() == 1, "delivered message not shown")
@@ -492,4 +501,4 @@ if __name__ == "__main__":
         phone(p, problems)
         if "--phone" not in sys.argv: desktop(p, problems); desktop_signed_out(p, problems)
     if problems: print("\n".join(problems)); sys.exit(1)
-    print("phone and desktop web: questions, queue, manual model selection, glass composer, three-dots menu, signed-out toast, clipboard upload and full-screen pictures passed")
+    print("phone and desktop web: tool approvals, questions, queue, manual model selection, glass composer, three-dots menu, signed-out toast, clipboard upload and full-screen pictures passed")

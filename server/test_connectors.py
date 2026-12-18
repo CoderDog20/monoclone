@@ -1,5 +1,5 @@
 """Connector tools against fake Gmail, Drive and GitHub replies. Nothing touches the network."""
-import base64, json, os, tempfile, unittest
+import base64, json, os, tempfile, threading, unittest
 from unittest.mock import patch
 
 home = tempfile.mkdtemp()
@@ -72,10 +72,6 @@ class ConnectorTests(unittest.TestCase):
         self.assertIn("[cut:", text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class WiringTests(unittest.TestCase):
     def test_agents_get_the_connectors_only_when_one_is_set_up(self):
         import server
@@ -90,3 +86,47 @@ class WiringTests(unittest.TestCase):
             self.assertNotIn("mcp__monoclone__gmail_send", args)  # writes still need approval
             codex, _ = server.cli_command({"id": "gpt-6.2-sol", "provider": "codex"}, "auto", None, None, "", False)
             self.assertTrue(any(a.startswith("mcp_servers.monoclone.command=") for a in codex))
+
+
+class ApprovalTests(unittest.TestCase):
+    def test_reads_are_annotated_and_write_tools_require_a_review_channel(self):
+        with patch.object(connectors, "configured", return_value={"google": True, "github": True}):
+            reads = connectors.tool_list()
+            all_tools = {tool["name"]: tool for tool in connectors.tool_list(can_approve=True)}
+            self.assertTrue(reads)
+            self.assertTrue(all(tool["annotations"]["readOnlyHint"] for tool in reads))
+            self.assertFalse(all_tools["gmail_send"]["annotations"]["readOnlyHint"])
+            with self.assertRaisesRegex(connectors.ToolError, "reads only"):
+                connectors.call("gmail_send", {"to": "a@example.com", "subject": "Fixture", "body": "Test"})
+
+    def test_connector_waits_for_the_review_and_decline_has_no_side_effect(self):
+        import server
+        inputs = {"to": "a@example.com", "subject": "Fixture", "body": "Test"}
+        for approved in (False, True):
+            with self.subTest(approved=approved):
+                job = server.Job("test")
+                with server.connector_review_socket(job, True) as path, \
+                     patch.object(connectors, "configured", return_value={"google": True}), \
+                     patch.object(connectors, "google", return_value={"id": "test"}) as provider:
+                    result = []
+                    def call():
+                        try: result.append(connectors.call("gmail_send", inputs, path))
+                        except connectors.ToolError as error: result.append(str(error))
+                    worker = threading.Thread(target=call, daemon=True)
+                    worker.start()
+                    with job.cond:
+                        self.assertTrue(job.cond.wait_for(lambda: job.events, timeout=3))
+                        review = job.events[0]
+                    self.assertEqual(review["title"], "Review connector action")
+                    self.assertEqual(json.loads(review["content"]), inputs)
+                    provider.assert_not_called()
+                    self.assertTrue(server.desktop.approve(review["id"], approved))
+                    self.assertFalse(server.desktop.approve(review["id"], True))
+                    worker.join(3)
+                    self.assertFalse(worker.is_alive())
+                    self.assertEqual(provider.call_count, int(approved))
+                    if not approved: self.assertIn("declined", result[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.62
+
+- Search and read connected Gmail, Google Drive and GitHub accounts without a chat approval.
+- Review connector writes in the active server chat on iPhone, Mac or web. Claude tool requests that require approval can also appear in the chat.
+- Start a server-hosted chat from the Mac sidebar’s New menu. Claude and Codex see which MonoClone connectors are configured.
+- Resumed Claude chats use the current system prompt.
+
 ## 1.61
 
 - iPhone: paste a copied screenshot directly into the message field to attach it to your draft.

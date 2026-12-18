@@ -24,7 +24,7 @@ struct CLICommand {
             // Messages go in as JSON on an open pipe, so one you queue can join the run between tool calls.
             var args = ["-p", "--input-format", "stream-json", "--replay-user-messages", "--model", model.id, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--effort", level, "--permission-prompts", "none"]
             if let resume { args += ["--resume", resume] }
-            if !systemPrompt.isEmpty { args += ["--append-system-prompt", systemPrompt] }
+            if !systemPrompt.isEmpty { args += ["--system-prompt-snapshot", "off", "--append-system-prompt", systemPrompt] }
             if incognito { args += ["--no-session-persistence"] }
             switch permission {
             case .readOnly: args += ["--permission-mode", "plan"]

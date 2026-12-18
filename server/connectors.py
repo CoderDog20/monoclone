@@ -12,11 +12,19 @@ Setup, once, on the machine that runs the agents:
 Credentials live in ~/.monoclone-server/connectors.json (mode 0600) and never leave this machine
 except in requests to GitHub and Google themselves.
 """
-import base64, html, http.server, json, os, re, subprocess, sys, threading, time, urllib.parse, urllib.request, urllib.error, webbrowser
+import base64, html, http.server, json, os, re, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, urllib.error, webbrowser
+from pathlib import Path
 
 BASE = os.environ.get("MONOCLONE_CONNECTORS_HOME") or os.path.join(os.path.expanduser("~"), ".monoclone-server")
 CONFIG = os.path.join(BASE, "connectors.json")
 MAX_OUT = 60000
+_release_dir = Path(__file__).resolve().parent
+for _version_file in (_release_dir / "VERSION", _release_dir.parent / "VERSION"):
+    if _version_file.is_file():
+        VERSION = _version_file.read_text().strip()
+        break
+else:
+    VERSION = "unknown"
 GOOGLE_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose",
                  "https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"]
 GOOGLE_AUTH, GOOGLE_TOKEN = "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token"
@@ -263,53 +271,99 @@ TOOLS = {
     "github_get_file": (github_get_file, "github", False, "Read a file or list a folder in a repository.", S("", repo_name=("string", "owner/name"), path=("string", "Path in the repository"), ref=("string", "Branch, tag or commit", 1))),
     "github_get": (github_get, "github", False, "Read-only GET on api.github.com, for anything else, for example /repos/owner/name/actions/runs.", S("", path=("string", "Path starting with /"))),
 }
-READ_ONLY = sorted("mcp__monoclone__" + n for n, t in TOOLS.items() if not t[2])
+READ_ONLY = sorted("mcp__monoclone__" + name for name, tool in TOOLS.items() if not tool[2])
+ALL_TOOLS = sorted("mcp__monoclone__" + name for name in TOOLS)
+APPROVAL_LABELS = {
+    "gmail_create_draft": "Save Gmail draft",
+    "gmail_send": "Send Gmail message",
+    "drive_create_file": "Create Google Drive file",
+    "github_create_issue": "Create GitHub issue",
+    "github_comment": "Post GitHub comment",
+}
+MAX_REVIEW_BYTES = 256 * 1024
 
 
-def tool_list():
+def instructions():
+    available = configured()
+    services = [label for key, label in (("google", "Gmail and Google Drive"), ("github", "GitHub")) if available.get(key)]
+    if not services:
+        return ""
+    return ("The MonoClone MCP provides access to " + " and ".join(services) + ". Use its tools for requests "
+            "about the user's connected accounts. Searches and reads use the existing authorization directly. "
+            "For a requested send, draft, file creation, issue, or comment, invoke the relevant tool and let "
+            "MonoClone show the approval. If the tool is unavailable or declined, report that result.")
+
+
+def tool_list(can_approve=False):
     have = configured()
-    return [{"name": n, "description": t[3], "inputSchema": t[4]} for n, t in TOOLS.items() if have.get(t[1])]
+    return [{"name": name, "description": tool[3], "inputSchema": tool[4],
+             "annotations": {"readOnlyHint": not tool[2]}}
+            for name, tool in TOOLS.items() if have.get(tool[1]) and (can_approve or not tool[2])]
 
 
-def call(name, args):
-    if name not in TOOLS: raise ToolError("Unknown tool " + name)
-    fn, service = TOOLS[name][0], TOOLS[name][1]
+def request_approval(path, name, args):
+    payload = json.dumps({"name": name, "args": args}).encode() + b"\n"
+    if len(payload) > MAX_REVIEW_BYTES:
+        raise ToolError("This action is too large to review in MonoClone.")
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(610)
+            client.connect(path)
+            client.sendall(payload)
+            return client.recv(1) == b"1"
+    except OSError:
+        raise ToolError("The MonoClone approval window is unavailable.") from None
+
+
+def call(name, args, approval_path=None):
+    if name not in TOOLS: raise ToolError("Unknown tool " + str(name))
+    fn, service, writes, _, schema = TOOLS[name]
     if not configured().get(service): raise ToolError("%s is not set up. Run python3 connectors.py setup-%s" % (service.title(), service))
-    out = fn(**{k: v for k, v in (args or {}).items() if k in fn.__code__.co_varnames[:fn.__code__.co_argcount]})
+    if args is None: args = {}
+    if not isinstance(args, dict): raise ToolError("Arguments must be an object.")
+    args = {key: value for key, value in args.items() if key in schema["properties"]}
+    if writes:
+        if not approval_path:
+            raise ToolError("This session allows connector reads only.")
+        if any(key not in args for key in schema.get("required", [])):
+            raise ToolError("Required arguments are missing.")
+        if not request_approval(approval_path, name, args):
+            raise ToolError("The action was declined or its approval expired.")
+    out = fn(**args)
     text = out if isinstance(out, str) else json.dumps(out, indent=1, ensure_ascii=False)
     return text if len(text) <= MAX_OUT else text[:MAX_OUT] + "\n[cut: %d more characters]" % (len(text) - MAX_OUT)
 
 
 # ---------- MCP over stdio ----------
-def handle(msg):
+def handle(msg, approval_path=None):
     method, mid = msg.get("method"), msg.get("id")
     if mid is None: return None  # notifications such as notifications/initialized
     def ok(result): return {"jsonrpc": "2.0", "id": mid, "result": result}
     if method == "initialize":
-        return ok({"protocolVersion": msg.get("params", {}).get("protocolVersion", "2025-03-26"), "capabilities": {"tools": {}}, "serverInfo": {"name": "monoclone", "version": "1.61"}})
+        return ok({"protocolVersion": msg.get("params", {}).get("protocolVersion", "2025-03-26"), "capabilities": {"tools": {}}, "serverInfo": {"name": "monoclone", "version": VERSION}})
     if method == "ping": return ok({})
-    if method == "tools/list": return ok({"tools": tool_list()})
+    if method == "tools/list": return ok({"tools": tool_list(bool(approval_path))})
     if method == "tools/call":
         p = msg.get("params", {})
-        try: return ok({"content": [{"type": "text", "text": call(p.get("name"), p.get("arguments"))}]})
+        try: return ok({"content": [{"type": "text", "text": call(p.get("name"), p.get("arguments"), approval_path)}]})
         except ToolError as e: return ok({"isError": True, "content": [{"type": "text", "text": str(e)}]})
         except (TypeError, KeyError, ValueError) as e: return ok({"isError": True, "content": [{"type": "text", "text": "Bad arguments: %s" % e}]})
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "Method not found"}}
 
 
-def serve():
+def serve(approval_path=None):
     for line in sys.stdin:
         line = line.strip()
         if not line: continue
-        try: reply = handle(json.loads(line))
+        try: reply = handle(json.loads(line), approval_path)
         except ValueError: reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
         if reply is not None:
             sys.stdout.write(json.dumps(reply) + "\n"); sys.stdout.flush()
 
 
-def mcp_config(python="python3"):
+def mcp_config(python="python3", approval_path=None):
     """Server entry for `claude --mcp-config` and for Codex `-c mcp_servers.monoclone...`."""
-    return {"command": python, "args": [os.path.abspath(__file__)]}
+    return {"command": python, "args": [os.path.abspath(__file__)] + (["serve", approval_path] if approval_path else [])}
 
 
 # ---------- setup ----------
@@ -354,7 +408,7 @@ def setup_google(client_file):
 
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "serve"
-    if cmd == "serve": serve()
+    if cmd == "serve": serve(argv[2] if len(argv) > 2 else None)
     elif cmd == "setup-github": setup_github(argv[2] if len(argv) > 2 else None)
     elif cmd == "setup-google":
         if len(argv) < 3: sys.exit("Usage: connectors.py setup-google client.json")

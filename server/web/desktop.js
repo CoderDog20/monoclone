@@ -132,7 +132,7 @@ async function api(path, opts = {}) {
   if (!S.token) throw new Error("Sign in under Settings.");
   const r = await fetch(path, { ...opts, headers: { Authorization: "Bearer " + S.token, ...(opts.headers || {}) } });
   if (r.status === 401) { signedOut(); throw new Error("Sign in under Settings."); }
-  if (!r.ok) { let m = "Server answered " + r.status; try { m = (await r.json()).error || m; } catch {} throw new Error(m); }
+  if (!r.ok) { let m = "Server answered " + r.status; try { m = (await r.json()).error || m; } catch {} throw Object.assign(new Error(m), { status: r.status }); }
   return (r.headers.get("Content-Type") || "").includes("json") ? r.json() : r.blob();
 }
 const draftPictures = window.pictureDraft({
@@ -872,7 +872,7 @@ function closePop() { S.pop = null; $("#pop").hidden = true; }
 function modal(html, cls = "") { const m = $("#modal"); m.innerHTML = `<div class="sheet ${cls}">${html}</div>`; m.hidden = false; delete m.dataset.approve; }
 function closeModal() { $("#modal").hidden = true; $("#modal").innerHTML = ""; }
 function askApproval(ev) {
-  modal(`<h2>Review proposed file</h2><div class="accent mono">${esc(ev.path)}</div><div class="dim small">Approve to save. Existing content is backed up first.</div><pre>${esc(ev.content)}</pre><div class="row"><button class="btn" data-act="approve" data-id="${ev.id}" data-ok="">Decline</button><span class="grow"></span><button class="btn pri" data-act="approve" data-id="${ev.id}" data-ok="1">Approve & save</button></div>`);
+  modal(`<h2>${esc(ev.title || "Review proposed file")}</h2><div class="accent mono">${esc(ev.path)}</div>${ev.title ? "" : '<div class="dim small">Existing content is backed up first.</div>'}<pre>${esc(ev.content)}</pre><div class="row"><button class="btn" data-act="approve" data-id="${ev.id}" data-ok="">Decline</button><span class="grow"></span><button class="btn pri" data-act="approve" data-id="${ev.id}" data-ok="1">Approve</button></div>`);
   $("#modal").dataset.approve = ev.id;
 }
 function searchSheet() {
@@ -1124,7 +1124,17 @@ const ACTIONS = {
   search: searchSheet, found: d => { closeModal(); openChat(d.id); }, settings: () => settingsSheet(), spage: d => settingsSheet(d.v), closemodal: closeModal,
   saveprompts: () => { S.prefs.prompts = S.prefs.prompts || {}; document.querySelectorAll("[data-prompt]").forEach(t => S.prefs.prompts[t.dataset.prompt] = t.value); S.prefs.prompts.cloud = S.prefs.prompts.subscription; savePrefs(); toast("Saved."); },
   unarchive: async d => { await saveChat(d.id, c => c.archived = false); },
-  approve: d => { send("/api/desktop/approve", { id: d.id, ok: !!d.ok }); closeModal(); },
+  approve: async (d, button) => {
+    button.disabled = true;
+    try {
+      await send("/api/desktop/approve", { id: d.id, ok: !!d.ok });
+      if ($("#modal").dataset.approve === d.id) closeModal();
+    } catch (error) {
+      if (error.status === 409 && $("#modal").dataset.approve === d.id) closeModal();
+      toast(error.status === 409 ? error.message : "Approval could not be sent. Try again.");
+    }
+    finally { button.disabled = false; }
+  },
   copy: d => { navigator.clipboard.writeText(cur().messages[+d.i].text); toast("Copied."); },
   copycode: (d, el) => { navigator.clipboard.writeText(el.closest(".code").querySelector("code").textContent); toast("Copied."); },
   download: d => { const a = document.createElement("a"); a.href = pictures[d.name]; a.download = "picture." + d.name.split(".").pop(); a.click(); },

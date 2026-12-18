@@ -22,7 +22,7 @@ node server/test_command_groups.js
 
 # Hold the timer off while files are being copied.
 $SSH $PC 'rm -f ~/monoclone-server-staged/READY; mkdir -p ~/monoclone-server-staged ~/.config/systemd/user ~/.local/bin'
-scp -q -i $KEY server/server.py server/images.py server/desktop.py server/away.py server/localimage.py server/public_web.py server/extras.py server/jev.py server/prompt_policy.py server/usage_history.py server/chat_search.py scripts/monoclone-away.sh scripts/away_watch.py scripts/fix-codex-sandbox.sh $PC:monoclone-server-staged/
+scp -q -i $KEY VERSION server/server.py server/connectors.py server/orchestrator.py server/session_sync.py server/images.py server/desktop.py server/away.py server/localimage.py server/public_web.py server/extras.py server/jev.py server/prompt_policy.py server/usage_history.py server/chat_search.py scripts/monoclone-away.sh scripts/away_watch.py scripts/fix-codex-sandbox.sh $PC:monoclone-server-staged/
 scp -qr -i $KEY server/web $PC:monoclone-server-staged/
 scp -q -i $KEY scripts/apply-update.sh $PC:.local/bin/monoclone-apply-update.sh
 $SSH $PC 'cat > ~/.config/systemd/user/monoclone-update.service <<UNIT

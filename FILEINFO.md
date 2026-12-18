@@ -99,7 +99,8 @@ Swift unit tests, one file per area: AppearanceTests, AskUserTests, AutoRouteTes
 |---|---|
 | `server/away.py` | Cloudflare access: local-model execution and authenticated transcript/picture sync. |
 | `server/chat_search.py` | Search inside saved chats, so a phrase you said finds the chat even when its title does not say so. |
-| `server/desktop.py` | What the desktop screen on your server needs beyond the phone's API: files, changes, the agent team, |
+| `server/connectors.py` | The Gmail, Google Drive and GitHub MCP tools and the connector approval client. |
+| `server/desktop.py` | Desktop routes for files, changes and the agent team, plus the shared tool approval endpoint. |
 | `server/extras.py` | Two small things added to chats: the note for messages sent from a phone (with screenshots), and keeping |
 | `server/images.py` | Pictures in chats. A reply holds ![picture](mc-image:<name>); the file lives in ~/.monoclone-server/images. |
 | `server/jev.py` | Compatibility for older server entry points that still call the retired picker. |

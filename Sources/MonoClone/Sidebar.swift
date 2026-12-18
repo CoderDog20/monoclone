@@ -43,7 +43,14 @@ struct Sidebar: View {
                 ConfiguredMenuItems(menu: MenuRegistry.sidebarHeader, customRow: { item, run in AnyView(headerRow(icon: item.icon, title: item.title, key: nil, action: run).padding(.horizontal, 8).padding(.top, 2)) }) { item in
                     switch item.id {
                     case "duet": DuetLinkRows().padding(.horizontal, 8).padding(.top, 10)
-                    case "new": headerRow(icon: item.icon, title: item.title, key: "⌘T") { store.newSession() }.padding(.horizontal, 8).padding(.top, 8)
+                    case "new":
+                        headerRow(icon: item.icon, title: item.title, key: "⌘T") { store.newSession() }
+                            .contextMenu {
+                                if store.syncConfigured {
+                                    Button("New Server Chat") { store.newSession(serverHosted: true) }
+                                }
+                            }
+                            .padding(.horizontal, 8).padding(.top, 8)
                     case "newProject": headerRow(icon: item.icon, title: item.title, key: "⌘N") { editing = .new }.padding(.horizontal, 8).padding(.top, 2)
                     default: EmptyView()
                     }

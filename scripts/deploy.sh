@@ -17,6 +17,7 @@ python3 server/test_server.py
 python3 -m unittest discover -s server -p test_jev.py
 python3 -m unittest discover -s server -p test_codex_cache.py
 python3 -m unittest discover -s server -p test_ask.py
+python3 -m unittest discover -s server -p test_connectors.py
 python3 -m unittest discover -s server -p test_prompt_policy.py
 python3 -m unittest discover -s server -p test_usage_history.py
 python3 server/test_chat_search.py
@@ -48,7 +49,7 @@ else
     echo "Warning: $pw unavailable. Skipping headless Chrome tests." >&2
 fi
 $SSH $PC 'cp ~/monoclone-server/server.py ~/monoclone-server/server.py.previous; rm -rf ~/monoclone-server/web.previous; cp -r ~/monoclone-server/web ~/monoclone-server/web.previous'
-scp -q -i $KEY "${modules[@]}" scripts/monoclone-away.sh scripts/fix-codex-sandbox.sh scripts/set-away-password.sh $PC:monoclone-server/
+scp -q -i $KEY VERSION "${modules[@]}" scripts/monoclone-away.sh scripts/fix-codex-sandbox.sh scripts/set-away-password.sh $PC:monoclone-server/
 scp -qr -i $KEY server/web $PC:monoclone-server/
 $SSH $PC 'systemctl --user restart monoclone; sleep 4; systemctl --user is-active monoclone'
 echo "Server updated."

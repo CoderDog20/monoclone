@@ -424,7 +424,7 @@ async function stream(path, opt, s, msg, from, continuing = false) {
         else if (ev.t === "credits") { S.credits = ev.v; updateUsage(); }
         else if (ev.t === "ask") msg.ask = ev.v;
         else if (ev.t === "approve") {
-          S.approvals[s.id] = { id: ev.id, path: ev.path, content: ev.content };
+          S.approvals[s.id] = { id: ev.id, path: ev.path, content: ev.content, title: ev.title };
           if (S.sel === s.id) drawWriteApproval(s);
         }
         else if (ev.t === "approved" || ev.t === "done") {
@@ -552,10 +552,10 @@ function queueHtml(chat) {
 function writeApprovalHtml(chat) {
   const review = S.approvals[chat?.id];
   if (!review) return "";
-  return `<div class="ask"><b>Review proposed file</b><div class="sub">${esc(review.path)}</div>
-    <details><summary>Proposed contents</summary><pre class="write-preview">${esc(review.content)}</pre></details>
+  return `<div class="ask"><b>${esc(review.title || "Review proposed file")}</b><div class="sub">${esc(review.path)}</div>
+    <details><summary>${review.title ? "Action details" : "Proposed contents"}</summary><pre class="write-preview">${esc(review.content)}</pre></details>
     <div class="row"><button class="btn" data-act="writeapproval:no" ${review.sending ? "disabled" : ""}>Decline</button>
-    <button class="btn pri" data-act="writeapproval:yes" ${review.sending ? "disabled" : ""}>Approve write</button></div></div>`;
+    <button class="btn pri" data-act="writeapproval:yes" ${review.sending ? "disabled" : ""}>Approve</button></div></div>`;
 }
 function drawWriteApproval(chat) {
   const el = $("#write-approval");
@@ -572,7 +572,7 @@ async function answerWriteApproval(approved) {
     });
     if (result.status === 409) {
       if (S.approvals[chat.id] === review) delete S.approvals[chat.id];
-      toast("This write has already been answered or expired.");
+      toast("This approval has already been answered or expired.");
     } else if (!result.ok) throw new Error("Approval could not be sent.");
     if (S.approvals[chat.id] === review) delete S.approvals[chat.id];
   } catch (error) {

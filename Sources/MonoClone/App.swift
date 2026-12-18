@@ -224,6 +224,26 @@ struct RootView: View {
             }.padding(24).sheetSize(width: 650, height: 480).glassCard().preferredColorScheme(.dark)
         }
         .sheet(isPresented: Binding(get: { !store.pendingWrites.isEmpty }, set: { if !$0 { decideWrite(false) } })) { writeReview }
+        .sheet(isPresented: Binding(get: { store.selected.flatMap { store.remoteApprovals[$0] } != nil }, set: { _ in })) {
+            if let id = store.selected, let review = store.remoteApprovals[id] {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(review.title ?? "Review proposed file").font(.title2)
+                    Text(review.path).foregroundStyle(T.accent).textSelection(.enabled)
+                    ScrollView {
+                        Text(review.content).font(.system(size: 12, design: .monospaced))
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }.padding(12).glassWell(GlassKit.innerRadius)
+                    if review.failed { Text("Approval could not be sent. Try again.").foregroundStyle(T.dim) }
+                    HStack {
+                        Button("Decline") { Task { await store.answerRemoteApproval(id, approved: false) } }
+                        Spacer()
+                        Button("Approve") { Task { await store.answerRemoteApproval(id, approved: true) } }
+                            .buttonStyle(.borderedProminent).tint(T.accent)
+                    }.disabled(review.sending)
+                }.padding(24).sheetSize(width: 760, height: 600).glassCard().preferredColorScheme(.dark)
+                    .interactiveDismissDisabled()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.saveDrafts(); store.persist(); AppearanceStore.shared.save() }
     }
 
