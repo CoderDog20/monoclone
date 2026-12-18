@@ -1,0 +1,47 @@
+# Connectors: Gmail, Google Drive and GitHub
+
+MonoClone ships its own connectors, so agents can use Gmail, Drive and GitHub with any login. They do not depend on the connectors of a Claude or Codex account. They run on the machine that runs your agents (the server). A small MCP server, `server/connectors.py`, is started next to Claude and Codex once at least one connector is set up. With none set up, nothing changes.
+
+Credentials are kept in `~/.monoclone-server/connectors.json` (mode 0600). They are only used for requests to GitHub and Google.
+
+## GitHub
+
+```
+python3 server/connectors.py setup-github            # uses GITHUB_TOKEN or your `gh` login
+python3 server/connectors.py setup-github <token>    # or pass a fine-grained token
+```
+
+Tools: search repos and code, list and read issues and pull requests (with diff), read files, create issues, comment, and a read-only `github_get` for anything else. Use a token limited to the repositories you want agents to see.
+
+## Gmail and Google Drive
+
+1. In the Google Cloud console, create a project, enable the Gmail API and the Drive API, and create an OAuth client of type **Desktop app**. Download its JSON.
+2. Run `python3 server/connectors.py setup-google client.json`, open the address it prints, and approve.
+
+Scopes: read Gmail, create drafts and send mail, read Drive, create files MonoClone makes. Nothing else.
+
+Tools: `gmail_search`, `gmail_read`, `gmail_create_draft`, `gmail_send`, `drive_search`, `drive_read` (Docs, Sheets as CSV, Slides, text), `drive_create_file`.
+
+## Safety
+
+- Read tools are pre-approved. Tools that send, create or comment follow the chat's normal permission rules.
+- Prefer `gmail_create_draft`. Agents are told only to send when you ask.
+- `python3 server/connectors.py status` shows what is set up.
+
+## A second person's Claude login on the server
+
+List extra logins in `~/.monoclone-server/claude_profiles.json`:
+
+```
+[{"id": "dad", "label": "Dad's Claude", "configDir": "/home/you/.claude-dad"}]
+```
+
+Sign in once with `CLAUDE_CONFIG_DIR=/home/you/.claude-dad claude`. When Claude and Codex are both full, MonoClone moves on to this login with the same strength of model. The order is your Claude, Codex, then the extra logins.
+
+## Model pairs used when a subscription is full
+
+| Claude | Codex |
+|---|---|
+| Opus 5.5 | GPT-6.3-Astra |
+| Sonnet 5.5 | GPT-6.2-Sol |
+| Haiku 5.5 | GPT-6.1-Terra |

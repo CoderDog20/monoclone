@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MonoClone</title>
+<link rel="icon" type="image/png" href="monoclone-icon.png">
+<link rel="apple-touch-icon" href="monoclone-icon.png">
+<link rel="stylesheet" href="desktop.css">
+<link rel="stylesheet" href="picture_viewer.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side"></aside>
+  <div id="edge" title="Drag to resize or hide the sidebar"></div>
+  <section id="work">
+    <header id="tabs"></header>
+    <div id="middle">
+      <main id="main">
+        <div id="scroll"><div id="log"></div></div>
+        <div id="composer">
+          <div id="btw"></div>
+          <div id="ask"></div>
+          <div id="workers" hidden></div>
+          <div id="queue"></div>
+          <div id="hero"></div>
+          <div id="slash" class="menu" hidden></div>
+          <div id="usage"><div id="meters"></div><canvas id="walker" aria-hidden="true"></canvas></div>
+          <div class="box" id="box">
+            <div id="picture-draft" hidden></div>
+            <div class="line">
+              <div id="lbtns"></div>
+              <textarea id="text" rows="1" placeholder="What's on your mind?" aria-label="Message"></textarea>
+              <div id="sbtn"></div>
+            </div>
+          </div>
+          <div id="under"></div>
+        </div>
+      </main>
+      <aside id="panel" hidden></aside>
+    </div>
+    <div id="terminal" hidden>
+      <div class="row"><span class="dim small grow">Terminal · commands you run in the session's folder</span><button class="icon" data-act="terminal">✕</button></div>
+      <pre id="termout"></pre>
+      <div class="row"><span class="accent mono">$</span><input id="termin" class="plain mono grow" placeholder="Enter a command"></div>
+    </div>
+  </section>
+</div>
+<div id="pop" class="menu" hidden></div>
+<div id="modal" hidden></div>
+<div id="toast" hidden></div>
+<script src="usage_history.js"></script>
+<script src="chat_history.js"></script>
+<script src="local_options.js"></script>
+<script src="picture_upload.js"></script>
+<script src="desktop_home.js"></script>
+<script src="desktop.js"></script>
+<script src="picture_viewer.js"></script>
+</body>
+</html>

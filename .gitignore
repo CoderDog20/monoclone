@@ -1,0 +1,27 @@
+.build/
+*.app
+
+investigation.cany/
+.DS_Store
+__pycache__/
+
+# Personal and generated files stay local
+local/
+dist/
+.impeccable/
+.claude/
+*.xcuserdata/
+xcuserdata/
+*.xcuserstate
+ios/build/
+node_modules/
+.env
+.env.*
+!.env.example
+*.pyc
+secrets/
+*.key
+*.pem
+token
+*.local.json
+!monoclone.example.json
