@@ -63,7 +63,7 @@ enum Permission: String, CaseIterable, Codable {
     var detail: String {
         switch self {
         case .readOnly: "Inspect without changing files."
-        case .supervised: "Claude and Codex refuse gated tools. Local and cloud models ask before each file write."
+        case .supervised: "Review supported tool requests in chat. Other gated tools are denied."
         case .autoEdits: "Auto-approve edits in the project. Claude refuses other gated actions."
         case .auto: "Edits without prompts and can deploy with scripts/queue-update.sh. Local and cloud models can also open pages and files."
         case .full: "Anything without prompts, including commands. Local and cloud models can do all your account can."

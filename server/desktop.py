@@ -171,6 +171,7 @@ def parse_plan(reply):
 def run_member(S, job, member, prompt, permission, body, folder):
     """One member's turn, using the same runners as a normal chat but without saving it as one."""
     sub = S.Job(job.sid)
+    sub.review_lock = job.review_lock
     mid = member["id"]
     def forward(ev):
         if ev["t"] == "text": job.emit({"t": "team", "id": mid, "add": ev["v"]})

@@ -285,7 +285,7 @@ enum Perm: String, CaseIterable {
     var title: String { switch self { case .readOnly: "Read-only"; case .supervised: "Deny unapproved tools"; case .autoEdits: "Auto-accept edits"; case .auto: "Auto"; case .full: "Full access" } }
     var icon: String { switch self { case .readOnly: "lock"; case .supervised: "hand.raised"; case .autoEdits: "square.and.pencil"; case .auto: "wand.and.stars"; case .full: "exclamationmark.shield" } }
     /// Same wording as the Mac's permission menu.
-    var detail: String { switch self { case .readOnly: "Inspect without changing files."; case .supervised: "Claude and Codex refuse gated tools. Local and cloud models ask before each file write."
+    var detail: String { switch self { case .readOnly: "Inspect without changing files."; case .supervised: "Review supported tool requests in chat. Other gated tools are denied."
         case .autoEdits: "Auto-approve edits in the project. Claude refuses other gated actions."
         case .auto: "Edits without prompts and can deploy with scripts/queue-update.sh. Local and cloud models can also open pages and files."
         case .full: "Anything without prompts, including commands. Local and cloud models can do all your account can." } }
