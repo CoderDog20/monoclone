@@ -15,8 +15,10 @@ Tools: search repos and code, list and read issues and pull requests (with diff)
 
 ## Gmail and Google Drive
 
-1. In the Google Cloud console, create a project, enable the Gmail API and the Drive API, and create an OAuth client of type **Desktop app**. Download its JSON.
-2. Run `python3 server/connectors.py setup-google client.json`, open the address it prints, and approve.
+1. In the Google Cloud console, create a project and enable the Gmail API and the Google Drive API.
+2. In Google Auth Platform, configure the consent screen and add your Google account as a test user if the app uses an External audience in Testing. Create an OAuth client of type **Desktop app** and download its JSON. Keep the file outside Git.
+3. As the OS user who runs MonoClone on the server, run `python3 connectors.py setup-google /path/to/client.json` from the deployed server folder (or use `python3 server/connectors.py` from the source checkout). Open the address it prints and approve access. If you use a browser on another computer, forward the OAuth redirect's localhost port over SSH to the server before opening the address.
+4. Check `python3 connectors.py status` on the server, then start a fresh Claude or Codex chat from your iPhone or web client.
 
 Scopes: read Gmail, create drafts and send mail, read Drive, create files MonoClone makes. Nothing else.
 

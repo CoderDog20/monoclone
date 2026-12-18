@@ -1,4 +1,4 @@
-# MonoClone server and web client (1.60)
+# MonoClone server and web client (1.61)
 
 An optional companion for the Mac app. It is plain Python 3 (standard library only) plus a web client in `web/`. Run it on a machine you own; the phone app and browser talk to it.
 

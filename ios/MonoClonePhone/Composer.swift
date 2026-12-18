@@ -12,7 +12,7 @@ struct Composer: View {
     @EnvironmentObject var store: Store
     @Binding var text: String
     @Binding var sheet: Sheet?
-    @FocusState private var focused: Bool
+    @State private var focused = false
     /// Changing this rebuilds the text field, which is the only sure way to empty it on iOS.
     @State private var fieldID = 0
     /// One line sits between the buttons; once it wraps, the text moves above them and stays there until the box is empty.
@@ -47,9 +47,7 @@ struct Composer: View {
         }
         .contentShape(Rectangle())
         .onDrop(of: [.image], isTargeted: nil) { providers in
-            guard pictureSlots > 0 else { return false }
-            Task { await attachPastedPictures(providers) }
-            return true
+            attachPictures(providers)
         }
         #if DEBUG
             .task { if ProcessInfo.processInfo.environment["MC_SHEET"] == "effort" { showingEffort = !store.levels.isEmpty } }
@@ -65,8 +63,10 @@ struct Composer: View {
                 if !pictures.isEmpty || uploading > 0 { pictureStrip }
                 RowOrStack(tall: tall) {
                     HStack(spacing: 6) { moreMenu; if finishShown { finishPill }; if showIncognitoButton { incognitoButton } }
-                    TextField(store.current?.incognito == true ? "Incognito, not saved" : "Message", text: $text, axis: .vertical)
-                        .lineLimit(1...maxLines).focused($focused).id(fieldID).font(.system(size: 15)).textInputAutocapitalization(.sentences)
+                    MessageInput(text: $text, focused: $focused,
+                                 placeholder: store.current?.incognito == true ? "Incognito, not saved" : "Message",
+                                 maxLines: maxLines, pastePictures: { _ = attachPictures($0) })
+                        .id(fieldID)
                         .padding(.leading, 4).padding(.vertical, 8)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in if h > 40 { tall = true } }
                     sendButton
@@ -248,42 +248,42 @@ struct Composer: View {
         return f.isEmpty ? "none" : (f.split(separator: "/").last.map(String.init) ?? f)
     }
 
-    private func pastePicture() async {
-        guard let image = UIPasteboard.general.image else { store.say("No picture on the clipboard."); return }
-        let k = key
-        uploads[k, default: 0] += 1; defer { uploads[k, default: 1] -= 1 }
-        await uploadPicture(PictureUpload.prepare(image), to: k)
-    }
-
     private var pictureSlots: Int { max(0, 4 - pictures.count - uploading) }
 
-    private func attachPastedPictures(_ providers: [NSItemProvider]) async {
+    private func attachPictures(_ providers: [NSItemProvider]) -> Bool {
+        let images = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) || $0.canLoadObject(ofClass: UIImage.self) }
+        guard !images.isEmpty else { return false }
+        guard pictureSlots > 0 else { store.say("You can attach up to four pictures."); return false }
         let k = key
-        let accepted = providers.prefix(pictureSlots)
+        let accepted = images.prefix(pictureSlots)
         uploads[k, default: 0] += accepted.count
-        for provider in accepted {
-            let image: UIImage? = await withCheckedContinuation { continuation in
-                if provider.canLoadObject(ofClass: UIImage.self) {
-                    _ = provider.loadObject(ofClass: UIImage.self) { image, _ in
-                        continuation.resume(returning: image as? UIImage)
-                    }
-                } else {
-                    continuation.resume(returning: nil)
+        Task {
+            for provider in accepted {
+                defer { uploads[k, default: 1] -= 1 }
+                await uploadPicture(from: provider, to: k)
+            }
+        }
+        return true
+    }
+
+    private func uploadPicture(from provider: NSItemProvider, to k: String) async {
+        let image: UIImage? = await withCheckedContinuation { continuation in
+            guard provider.canLoadObject(ofClass: UIImage.self) else { continuation.resume(returning: nil); return }
+            _ = provider.loadObject(ofClass: UIImage.self) { image, _ in
+                continuation.resume(returning: image as? UIImage)
+            }
+        }
+        if let image {
+            await uploadPicture(PictureUpload.prepare(image), to: k)
+        } else {
+            let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }
+            let bytes: Data? = await withCheckedContinuation { continuation in
+                guard let type else { continuation.resume(returning: nil); return }
+                _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+                    continuation.resume(returning: data)
                 }
             }
-            if let image {
-                await uploadPicture(PictureUpload.prepare(image), to: k)
-            } else {
-                let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }
-                let bytes: Data? = await withCheckedContinuation { continuation in
-                    guard let type else { continuation.resume(returning: nil); return }
-                    _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
-                        continuation.resume(returning: data)
-                    }
-                }
-                await uploadPicture(bytes, to: k)
-            }
-            uploads[k, default: 1] -= 1
+            await uploadPicture(bytes, to: k)
         }
     }
 
@@ -506,6 +506,93 @@ struct BtwCard: View {
     }
 }
 
+
+/// Uses the native edit menu for both ordinary text and copied images.
+private struct MessageInput: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var focused: Bool
+    let placeholder: String
+    let maxLines: Int
+    let pastePictures: ([NSItemProvider]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> InputView {
+        let view = InputView()
+        view.delegate = context.coordinator
+        view.backgroundColor = .clear
+        view.textColor = UIColor(T.text)
+        view.font = .systemFont(ofSize: 15)
+        view.autocapitalizationType = .sentences
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.showsVerticalScrollIndicator = false
+        view.prompt.font = view.font
+        view.prompt.textColor = UIColor(T.dim)
+        view.prompt.isAccessibilityElement = false
+        view.prompt.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(view.prompt)
+        NSLayoutConstraint.activate([
+            view.prompt.leadingAnchor.constraint(equalTo: view.frameLayoutGuide.leadingAnchor),
+            view.prompt.topAnchor.constraint(equalTo: view.frameLayoutGuide.topAnchor),
+            view.prompt.trailingAnchor.constraint(lessThanOrEqualTo: view.frameLayoutGuide.trailingAnchor)
+        ])
+        return view
+    }
+
+    func updateUIView(_ view: InputView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.input = self
+        view.pastePictures = pastePictures
+        if view.text != text { view.text = text }
+        view.prompt.text = placeholder
+        view.prompt.isHidden = !text.isEmpty
+        view.accessibilityLabel = placeholder
+        if focused != view.isFirstResponder {
+            // UIKit calls the focus delegate synchronously, outside SwiftUI's update pass.
+            DispatchQueue.main.async { [weak view] in
+                guard let view, view.window != nil, coordinator.input.focused != view.isFirstResponder else { return }
+                if coordinator.input.focused { view.becomeFirstResponder() }
+                else { view.resignFirstResponder() }
+            }
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: InputView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let font = uiView.font else { return nil }
+        let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let lineHeight = ceil(font.lineHeight)
+        return CGSize(width: width, height: min(max(height, lineHeight), lineHeight * CGFloat(maxLines)))
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var input: MessageInput
+        init(_ input: MessageInput) { self.input = input }
+
+        func textViewDidChange(_ textView: UITextView) { input.text = textView.text }
+        func textViewDidBeginEditing(_ textView: UITextView) { input.focused = true }
+        func textViewDidEndEditing(_ textView: UITextView) { input.focused = false }
+    }
+
+    final class InputView: UITextView {
+        let prompt = UILabel()
+        var pastePictures: (([NSItemProvider]) -> Void)?
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            if action == #selector(paste(_:)), UIPasteboard.general.hasImages { return true }
+            return super.canPerformAction(action, withSender: sender)
+        }
+
+        override func paste(_ sender: Any?) {
+            let clipboard = UIPasteboard.general
+            if clipboard.hasImages {
+                pastePictures?(clipboard.itemProviders)
+            } else {
+                super.paste(sender)
+            }
+        }
+    }
+}
 
 /// Controls and text on one row; when `tall`, the text takes the full width on top and the controls drop below it.
 struct RowOrStack: Layout {

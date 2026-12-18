@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.61
+
+- iPhone: paste a copied screenshot directly into the message field to attach it to your draft.
+- iPhone: tighter spacing in the chat drawer, with history arrows beside New when chat history is available.
+
 ## 1.60
 
 - Subscription handoff now keeps the strength of the model: Astra 6.3 and Opus 5.5 swap, Sonnet 5.5 and Sol 6.2 swap, Haiku 5.5 and Terra 6.1 swap.

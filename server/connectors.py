@@ -286,7 +286,7 @@ def handle(msg):
     if mid is None: return None  # notifications such as notifications/initialized
     def ok(result): return {"jsonrpc": "2.0", "id": mid, "result": result}
     if method == "initialize":
-        return ok({"protocolVersion": msg.get("params", {}).get("protocolVersion", "2025-03-26"), "capabilities": {"tools": {}}, "serverInfo": {"name": "monoclone", "version": "1.60"}})
+        return ok({"protocolVersion": msg.get("params", {}).get("protocolVersion", "2025-03-26"), "capabilities": {"tools": {}}, "serverInfo": {"name": "monoclone", "version": "1.61"}})
     if method == "ping": return ok({})
     if method == "tools/list": return ok({"tools": tool_list()})
     if method == "tools/call":

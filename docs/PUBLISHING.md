@@ -47,10 +47,10 @@ The existing history contains the private setup. Publish from a fresh repository
 
 ## 6. Tag and release notes
 
-1. Confirm `VERSION` says `1.59`, then build and test: `swift build`, `swift test`.
-2. Tag: `git tag -a v1.59 -m "MonoClone 1.59"`.
+1. Confirm `VERSION` says `1.61`, then build and test: `swift build`, `swift test`.
+2. Tag: `git tag -a v1.61 -m "MonoClone 1.61"`.
 3. Push the tag when you are ready.
-4. Write the release notes from the 1.59 section of `CHANGELOG.md`. Attach a signed `MonoClone-1.59.app` zip only if you want to, and say it is unsigned for other machines if it is.
+4. Write the release notes from the 1.61 section of `CHANGELOG.md`. Attach a signed `MonoClone-1.61.app` zip only if you want to, and say it is unsigned for other machines if it is.
 
 ## 7. Make it public
 

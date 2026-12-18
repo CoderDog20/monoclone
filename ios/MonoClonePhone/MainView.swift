@@ -557,18 +557,23 @@ struct Drawer: View {
                     Image(systemName: "arrow.up.forward").font(.system(size: 9)).foregroundStyle(T.faint)
                 }.foregroundStyle(T.dim).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).glassShape(RoundedRectangle(cornerRadius: 12, style: .continuous), interactive: true, fallback: T.raised.opacity(0.5))
-                .padding(.horizontal, 10).padding(.top, 12)
+                .padding(.horizontal, 10).padding(.top, 6)
             HStack(spacing: 0) {
-                navRow("chevron.left", "Back") { store.navigate(-1); close() }.disabled(store.historyTarget(-1) == nil)
-                navRow("chevron.right", "Forward") { store.navigate(1); close() }.disabled(store.historyTarget(1) == nil)
+                navRow("plus.app", "New") { store.newChat(); close() }
+                let canGoBack = store.historyTarget(-1) != nil
+                let canGoForward = store.historyTarget(1) != nil
+                if canGoBack || canGoForward {
+                    historyButton("chevron.left", "Back to previous chat", step: -1, enabled: canGoBack)
+                    historyButton("chevron.right", "Forward to next chat", step: 1, enabled: canGoForward)
+                }
             }
-            navRow("plus.app", "New") { store.newChat(); close() }.padding(.top, 6)
-            navRow("folder.badge.plus", "New project") { newProject = true }.padding(.bottom, 8)
+            .padding(.trailing, 10)
+            navRow("folder.badge.plus", "New project") { newProject = true }
             recents
             VStack(spacing: 0) {
                 navRow("eye.slash", "New incognito session") { store.newChat(incognito: true); close() }
                 navRow("gearshape", "Settings", openSettings)
-            }.padding(.vertical, 6)
+            }.padding(.top, 2)
         }
         .frame(width: min(UIScreen.main.bounds.width * 0.84, 340)).frame(maxHeight: .infinity).background(T.sidebar.ignoresSafeArea())
         .overlay(alignment: .trailing) { Rectangle().fill(T.line).frame(width: 1).ignoresSafeArea() }
@@ -610,6 +615,15 @@ struct Drawer: View {
         }.buttonStyle(.plain).padding(.horizontal, 10)
     }
 
+    private func historyButton(_ icon: String, _ title: String, step: Int, enabled: Bool) -> some View {
+        Button { store.navigate(step); close() } label: {
+            Image(systemName: icon).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(enabled ? T.dim : T.faint.opacity(0.5))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!enabled).accessibilityLabel(title)
+    }
+
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(T.dim)
@@ -618,53 +632,55 @@ struct Drawer: View {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T.faint).frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .accessibilityLabel("Clear search")
             }
-        }.font(.system(size: 14)).padding(.leading, 12).frame(minHeight: 44).glassWell(12).padding(.horizontal, 12).padding(.bottom, 4)
+        }.font(.system(size: 14)).padding(.leading, 12).frame(minHeight: 44).glassWell(12)
     }
 
     private var recents: some View {
         List {
-            Section { searchField.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden) }
+            searchField.padding(.horizontal, 12).padding(.top, 2)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
             if filter == .all && (searchTerm.isEmpty || !projectsShown.isEmpty) {
-                Section {
-                    ForEach(projectsShown) { p in
-                        Button { store.openProject(p.id); close() } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 12)).foregroundStyle(T.dim).frame(width: 18).padding(.top, 2)
-                                Text(p.name).font(.system(size: 14)).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: 4)
-                                if let lid = p.leadChat, store.running.contains(lid) { ProgressView().controlSize(.mini) }
-                            }.padding(.vertical, 4).contentShape(Rectangle())
-                        }.buttonStyle(.plain).foregroundStyle(T.text)
-                        .listRowBackground(selectedBackground(p.leadChat == store.selected)).listRowSeparator(.hidden)
-                        .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in projectMenu = p })
-                    }
-                    if store.liveProjects.isEmpty && searchTerm.isEmpty { Text("A lead chat that hands work to agents").font(.system(size: 12)).foregroundStyle(T.faint).listRowBackground(Color.clear).listRowSeparator(.hidden) }
-                } header: {
-                    HStack {
-                        sectionTitle("Projects"); Spacer()
-                        Button { newProject = true } label: { Image(systemName: "plus").font(.system(size: 12)).foregroundStyle(T.dim).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                            .buttonStyle(.plain).accessibilityLabel("New project")
-                    }
-                }
-            }
-            Section {
-                rows(chats)
-                if chats.isEmpty { Text(filter == .archived ? "No archived sessions" : searchTerm.isEmpty && filter == .all ? "Your sessions will appear here" : "No matching chats").font(.system(size: 12)).foregroundStyle(T.faint).listRowBackground(Color.clear).listRowSeparator(.hidden) }
-            } header: {
                 HStack {
-                    sectionTitle(filter == .all ? "Chats" : filter.rawValue); Spacer()
-                    Menu {
-                        Picker("Chat filter", selection: $filter) {
-                            ForEach(RecentsFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease").font(.system(size: 12)).foregroundStyle(filter == .all ? T.dim : T.text)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Chat filter: " + filter.rawValue)
+                    sectionTitle("Projects"); Spacer()
+                    Button { newProject = true } label: { Image(systemName: "plus").font(.system(size: 12)).foregroundStyle(T.dim).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityLabel("New project")
+                }.listRowInsets(drawerInsets).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                ForEach(projectsShown) { p in
+                    Button { store.openProject(p.id); close() } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 12)).foregroundStyle(T.dim).frame(width: 18).padding(.top, 2)
+                            Text(p.name).font(.system(size: 14)).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            if let lid = p.leadChat, store.running.contains(lid) { ProgressView().controlSize(.mini) }
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(T.text)
+                    .listRowInsets(drawerInsets).listRowBackground(selectedBackground(p.leadChat == store.selected)).listRowSeparator(.hidden)
+                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in projectMenu = p })
                 }
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden)
+            HStack {
+                sectionTitle(filter == .all ? "Chats" : filter.rawValue); Spacer()
+                Menu {
+                    Picker("Chat filter", selection: $filter) {
+                        ForEach(RecentsFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 12)).foregroundStyle(filter == .all ? T.dim : T.text)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Chat filter: " + filter.rawValue)
+            }.listRowInsets(drawerInsets).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            rows(chats)
+            if chats.isEmpty {
+                Text(filter == .archived ? "No archived sessions" : searchTerm.isEmpty && filter == .all ? "Your sessions will appear here" : "No matching chats")
+                    .font(.system(size: 12)).foregroundStyle(T.faint)
+                    .listRowInsets(drawerInsets).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+        }
+        .listStyle(.plain).listRowSpacing(0).environment(\.defaultMinListRowHeight, 44)
+        .contentMargins(.vertical, 0, for: .scrollContent).scrollContentBackground(.hidden)
     }
+
+    private var drawerInsets: EdgeInsets { EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12) }
 
     private func folderName(_ c: Chat) -> String? {
         if let p = store.leadProject(of: c) { return p.name }
@@ -673,7 +689,7 @@ struct Drawer: View {
     private func selectedBackground(_ on: Bool) -> some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? T.selected : Color.clear).padding(.horizontal, 6)
     }
-    private func sectionTitle(_ t: String) -> some View { Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(T.dim).textCase(nil) }
+    private func sectionTitle(_ t: String) -> some View { Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(T.dim).accessibilityAddTraits(.isHeader) }
     @ViewBuilder private func rows(_ list: [Chat]) -> some View {
         ForEach(list) { c in
             Button { store.open(c.id); if !searchTerm.isEmpty, let hit = ChatSearch.snippet(in: c, for: searchTerm) { store.scrollTarget = hit.id }; close() } label: {
@@ -689,9 +705,9 @@ struct Drawer: View {
                     }
                     Spacer()
                     if store.running.contains(c.id) { ProgressView().controlSize(.mini) }
-                }.padding(.vertical, 2).contentShape(Rectangle())
+                }.padding(.vertical, 6).frame(minHeight: 48).contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(T.text)
-            .listRowBackground(selectedBackground(c.id == store.selected)).listRowSeparator(.hidden)
+            .listRowInsets(drawerInsets).listRowBackground(selectedBackground(c.id == store.selected)).listRowSeparator(.hidden)
             // Archive is the quick swipe; Delete needs a deliberate tap and a confirmation.
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if c.archived { Button("Restore") { store.unarchive(c.id) }.tint(.gray) } else { Button("Archive") { store.archive(c.id) }.tint(.gray) }
